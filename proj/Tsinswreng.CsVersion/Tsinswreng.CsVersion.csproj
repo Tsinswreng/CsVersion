@@ -1,9 +1,19 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
+	<!-- 版本協議與發版工具的共用庫。
+		 產品的 manifest.json、TswgLib 的重建清單、release.json、倉庫快照、
+		 序號規則、ChangeLog 尋找、gh 參數組裝，都在這裡；
+		 產品側只提供「哪個目錄、哪些目標」這些事實。 -->
+	<PropertyGroup>
+		<!-- 與其他 TswgLib 庫一致用 net10.0：產品（net10.0 與 net11.0）都引用得到。 -->
+		<TargetFramework>net10.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- 讀倉庫狀態用；與 TswgLib 管理腳本同一套。 -->
+		<PackageReference Include="LibGit2Sharp" Version="0.32.0" />
+	</ItemGroup>
 
 </Project>
