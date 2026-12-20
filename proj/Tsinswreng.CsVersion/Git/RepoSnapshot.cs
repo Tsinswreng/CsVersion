@@ -47,6 +47,9 @@ public class RepoSnapshot{
 	/// 未提交改動的檔案數。
 	public i32 ChangedFileCount;
 
+	/// 未提交改動的檔案清單；路徑相對倉庫根目錄，狀態為精簡的 Git 狀態碼。
+	public IList<RepoChange> Changes = [];
+
 	/// 清單用的完整判定：未提交、未推送、或遠端根本沒有這個分支，任一成立即為 true。
 	public bool Dirty;
 
@@ -64,4 +67,14 @@ public class RepoSnapshot{
 
 	/// 落後上游幾個提交；沒有上游資訊時為 null。
 	public i32? Behind;
+}
+
+/// 一項未提交的檔案改動。
+public class RepoChange{
+
+	/// 相對倉庫根目錄的路徑，使用 `/` 分隔。
+	public str Path = "";
+
+	/// 精簡狀態碼：`M`、`A`、`D`、`R`、`T`、`U`、`??`。
+	public str Status = "";
 }

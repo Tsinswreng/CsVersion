@@ -52,7 +52,8 @@ public static class ToolRepoReader{
 			// 父庫不為它們的狀態負責。
 			var WorkDir = Repo.Info.WorkingDirectory;
 			if(WorkDir != null){
-				Info.ChangedFileCount = CountChangedFiles(Repo, WorkDir);
+				Info.Changes = ReadChanges(Repo, WorkDir);
+				Info.ChangedFileCount = Info.Changes.Count;
 				Info.HasUncommittedChanges = Info.ChangedFileCount > 0;
 			}
 
@@ -75,6 +76,26 @@ public static class ToolRepoReader{
 			Info.Dirty = true;
 		}
 		return Info;
+	}
+
+	/// 讀取目錄下第一層的 git 倉庫，略過隱藏目錄；結果依目錄名排序。
+	/// 用於列出 TswgLib 下各庫倉，呼叫方不必再自行判斷哪個子目錄是倉庫。
+	public static IList<RepoSnapshot> ReadChildRepos(str Dir){
+		var Ans = new List<RepoSnapshot>();
+		if(!Directory.Exists(Dir)){
+			return Ans;
+		}
+		foreach(var Child in Directory.EnumerateDirectories(Dir).OrderBy(X => X, StringComparer.Ordinal)){
+			var Name = Path.GetFileName(Child);
+			if(Name.StartsWith('.')){
+				continue;
+			}
+			if(!IsRepoRoot(Child)){
+				continue;
+			}
+			Ans.Add(Read(Child, false));
+		}
+		return Ans;
 	}
 
 	/// 這個目錄自己是不是倉庫根（`.git` 可能是目錄，也可能是 worktree 用的檔案）。
@@ -148,8 +169,9 @@ public static class ToolRepoReader{
 		return MergeBase != null && MergeBase.Sha == Tip.Sha;
 	}
 
-	/// 未提交改動的檔案數；排除 gitlink 與嵌套的獨立倉庫。
-	static i32 CountChangedFiles(Repository Repo, str WorkDir){
+	/// 未提交改動的檔案清單；排除 gitlink 與嵌套的獨立倉庫。
+	/// 保留路徑與精簡狀態，供命令在繼續執行前警告並列出改動。
+	static IList<RepoChange> ReadChanges(Repository Repo, str WorkDir){
 		var GitLinks = Repo.Index
 			.Where(I => I.Mode == Mode.GitLink)
 			.Select(I => I.Path.Replace('\\', '/'))
@@ -158,12 +180,58 @@ public static class ToolRepoReader{
 			IncludeUntracked = true,
 			RecurseUntrackedDirs = true,
 		});
-		return Status
-			.Where(E => E.State != FileStatus.Unaltered && (E.State & FileStatus.Ignored) == 0)
-			.Where(E => !GitLinks.Contains(E.FilePath.Replace('\\', '/')) && !IsNestedRepo(WorkDir, E))
-			.Select(E => E.FilePath)
-			.Distinct(StringComparer.Ordinal)
-			.Count();
+		var Seen = new HashSet<str>(StringComparer.Ordinal);
+		var Ans = new List<RepoChange>();
+		foreach(var One in Status){
+			if(One.State == FileStatus.Unaltered){
+				continue;
+			}
+			if((One.State & FileStatus.Ignored) != 0){
+				continue;
+			}
+			var Relative = One.FilePath.Replace('\\', '/');
+			if(GitLinks.Contains(Relative) || IsNestedRepo(WorkDir, One)){
+				continue;
+			}
+			if(!Seen.Add(Relative)){
+				continue;
+			}
+			Ans.Add(new RepoChange{
+				Path = Relative,
+				Status = MkChangeStatus(One.State),
+			});
+		}
+		Ans.Sort((A, B) => StringComparer.Ordinal.Compare(A.Path, B.Path));
+		return Ans;
+	}
+
+	/// 把 LibGit2Sharp 的狀態旗標收斂成單一、供人閱讀的狀態碼。
+	static str MkChangeStatus(FileStatus State){
+		if((State & FileStatus.Conflicted) != 0){
+			return "U";
+		}
+		if((State & (FileStatus.RenamedInIndex | FileStatus.RenamedInWorkdir)) != 0){
+			return "R";
+		}
+		if((State & (FileStatus.DeletedFromIndex | FileStatus.DeletedFromWorkdir)) != 0){
+			return "D";
+		}
+		if((State & (FileStatus.TypeChangeInIndex | FileStatus.TypeChangeInWorkdir)) != 0){
+			return "T";
+		}
+		if((State & FileStatus.NewInIndex) != 0){
+			return "A";
+		}
+		if((State & FileStatus.NewInWorkdir) != 0){
+			return "??";
+		}
+		if((State & (FileStatus.ModifiedInIndex | FileStatus.ModifiedInWorkdir)) != 0){
+			return "M";
+		}
+		if((State & FileStatus.Unreadable) != 0){
+			return "?";
+		}
+		return "?";
 	}
 
 	/// 判斷一條未跟蹤記錄是否就是某個獨立倉庫的根目錄。
